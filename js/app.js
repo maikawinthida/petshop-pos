@@ -1,6 +1,6 @@
-import * as DB from './db.js?v=80';
-import { OWNER_EMAIL } from './config.js?v=80';
-import { BRAND_RULES, BRAND_RULES_VERSION, detectBrand } from './brands.js?v=80';
+import * as DB from './db.js?v=81';
+import { OWNER_EMAIL } from './config.js?v=81';
+import { BRAND_RULES, BRAND_RULES_VERSION, detectBrand } from './brands.js?v=81';
 
 /* ---------- state ---------- */
 const P = new Map(); let LIST = [];
@@ -573,7 +573,7 @@ function promptpay(id, amount) {
 }
 
 /* ---------- payment ---------- */
-function openPay(method) {
+function openPay(method = 'cash') {
   if (!T().cart.length) return; const t = totals(); let body = '';
   if (method === 'cash') {
     const q = [t.net, ...[20, 50, 100, 500, 1000].filter(v => v > t.net).slice(0, 3)];
@@ -585,8 +585,10 @@ function openPay(method) {
     body = payload ? `<div id="qr"></div><p class="hint" style="text-align:center">ให้ลูกค้าสแกนจ่าย ${fmt(t.net)} บาท เข้าพร้อมเพย์ ${esc(S.settings.pp)} แล้วเช็คยอดในแอปธนาคารก่อนกดยืนยัน</p>`
       : `<p class="notice" style="margin:12px 0 0">ยังไม่ได้ตั้งเบอร์พร้อมเพย์ ไปตั้งได้ที่แท็บ "บิลวันนี้" ตอนนี้ยืนยันรับโอนได้เลยโดยไม่มี QR</p>`;
   } else body = `<p>ลูกค้าจ่ายผ่านแอปเป๋าตัง ร้านได้รับเต็มจำนวน ${fmt(t.net)} บาท ตรวจยอดในแอปถุงเงินก่อนกดยืนยัน</p>`;
-  const s = openModal(`<h2>${METHOD[method]}${S.tabs.length > 1 ? ' · บิล ' + (S.cur + 1) : ''}</h2><div class="hint">ยอดที่ต้องชำระ</div><div class="due">${fmt(t.net)}</div>${body}
+  const tabs = `<span class="seg big ptabs">${Object.entries(METHOD).map(([k, v]) => `<button type="button" data-m="${k}" aria-pressed="${k === method}">${k === 'transfer' ? 'โอน QR' : v}</button>`).join('')}</span>`;
+  const s = openModal(`<h2>คิดเงิน${S.tabs.length > 1 ? ' · บิล ' + (S.cur + 1) : ''}</h2>${tabs}<div class="hint" style="margin-top:10px">ยอดที่ต้องชำระ</div><div class="due">${fmt(t.net)}</div>${body}
     <div class="mrow"><button class="ghost" id="pCancel">กลับไปแก้บิล</button><button class="primary" id="pOk">ยืนยันรับเงิน (Enter)</button></div>`);
+  s.querySelectorAll('.ptabs button').forEach(b => b.onclick = () => { if (b.dataset.m !== method) openPay(b.dataset.m); });
   const ok = s.querySelector('#pOk');
   if (method === 'cash') {
     const r = s.querySelector('#recv'), chg = s.querySelector('#chg');
@@ -604,7 +606,7 @@ function openPay(method) {
   s.querySelector('#pCancel').onclick = closeModal;
   ok.onclick = () => { ok.disabled = true; const recv = method === 'cash' ? parseFloat(s.querySelector('#recv').value) : t.net; finish(method, recv); };
 }
-document.querySelectorAll('.pay').forEach(b => b.onclick = () => openPay(b.dataset.m));
+document.querySelectorAll('.pay').forEach(b => b.onclick = () => openPay('cash'));
 function newBillId() {
   const d = new Date(); const r = Math.random().toString(36).slice(2, 4).toUpperCase();
   return String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' + r;
@@ -1359,7 +1361,7 @@ async function applyCostUpdate() {
   if (!S.isOwner) return;
   for (const f of COST_FILES) {
     try {
-      const { COSTS, COST_UPDATE_ID, COST_LABEL, SUPPLIER, DATE } = await import(`./${f}?v=80`);
+      const { COSTS, COST_UPDATE_ID, COST_LABEL, SUPPLIER, DATE } = await import(`./${f}?v=81`);
       const info = await DB.getMeta('info'), done = info?.costs || [];
       // the invoice's shop also becomes each product's "รับมาจากร้าน" (same as receiving goods); separate flag so it also runs where the costs already went in
       if (SUPPLIER && !done.includes(COST_UPDATE_ID + ':sup')) {
@@ -1392,7 +1394,7 @@ async function applySeeds() {
   if (!S.isOwner) return;
   if (!BUY.loaded) { setTimeout(applySeeds, 5000); return; }   // wait for the list itself before clearing from it
   try {
-    const { SEEDS, CLEARS = [], FIXES = [] } = await import('./seeds.js?v=80');
+    const { SEEDS, CLEARS = [], FIXES = [] } = await import('./seeds.js?v=81');
     const info = await DB.getMeta('info'); const done = info?.seeds || []; let n = 0, cleared = 0;
     let fixed = 0;
     for (const fx of FIXES) {
@@ -1536,7 +1538,7 @@ DB.watchAuth(async user => {
 tick(); setInterval(tick, 15000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 /* tell the user when a newer version has been published, and update with one click */
-const APP_VERSION = '80';
+const APP_VERSION = '81';
 async function checkUpdate() {
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
