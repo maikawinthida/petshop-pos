@@ -1,6 +1,6 @@
-import * as DB from './db.js?v=81';
-import { OWNER_EMAIL } from './config.js?v=81';
-import { BRAND_RULES, BRAND_RULES_VERSION, detectBrand } from './brands.js?v=81';
+import * as DB from './db.js?v=82';
+import { OWNER_EMAIL } from './config.js?v=82';
+import { BRAND_RULES, BRAND_RULES_VERSION, detectBrand } from './brands.js?v=82';
 
 /* ---------- state ---------- */
 const P = new Map(); let LIST = [];
@@ -1361,7 +1361,7 @@ async function applyCostUpdate() {
   if (!S.isOwner) return;
   for (const f of COST_FILES) {
     try {
-      const { COSTS, COST_UPDATE_ID, COST_LABEL, SUPPLIER, DATE } = await import(`./${f}?v=81`);
+      const { COSTS, COST_UPDATE_ID, COST_LABEL, SUPPLIER, DATE } = await import(`./${f}?v=82`);
       const info = await DB.getMeta('info'), done = info?.costs || [];
       // the invoice's shop also becomes each product's "รับมาจากร้าน" (same as receiving goods); separate flag so it also runs where the costs already went in
       if (SUPPLIER && !done.includes(COST_UPDATE_ID + ':sup')) {
@@ -1389,12 +1389,37 @@ async function applyCostUpdate() {
     } catch (e) { console.warn('cost update', f, e); }
   }
 }
+// one-time selling-price changes (owner's device only; each rule runs once, recorded in meta/info.prices).
+// rule = which products (by name/unit/current price), to = new price; works on the live catalog, so nothing is hard-coded per barcode
+const PRICE_RULES = [
+  { id: 'whiskas-dry-138-2612', label: 'วิสกัส อาหารเม็ด 1.1–1.2 กก.', to: 138, from: [128, 129],
+    test: p => /whiskas|วิสกัส/i.test(p.name) && p.unit === 'ถุง' && /(^|[^\d.])1\.[12]\s*(kg|กก|กิโล)/i.test(p.name) },
+];
+async function applyPriceRules() {
+  if (!S.isOwner) return;
+  try {
+    const info = await DB.getMeta('info'), done = info?.prices || [];
+    for (const r of PRICE_RULES) {
+      if (done.includes(r.id)) continue;
+      const hit = [...P.values()].filter(p => r.test(p) && r.from.includes(p.price));
+      const patch = {};
+      for (const p of hit) {
+        DB.logPrice({ code: p.code, name: p.name, kind: 'price', old: p.price, new: r.to, by: 'ปรับราคา', email: S.user?.email || '' }).catch(() => { });
+        p.price = r.to; patch[p.code] = { p: r.to };
+        for (const t of S.tabs) for (const i of t.cart) if (i.code === p.code && !i.custom) i.price = r.to;
+      }
+      if (hit.length) { await DB.patchMany(patch); saveTabs(); }
+      done.push(r.id); await DB.saveMeta('info', { prices: [...done] });
+      toast(`ปรับราคา ${r.label} เป็น ${r.to} บาทแล้ว ${hit.length} รายการ`, 9000);
+    }
+  } catch (e) { console.warn('price rules', e); }
+}
 // one-time list additions shipped with the app (e.g. a restock order written down for the owner)
 async function applySeeds() {
   if (!S.isOwner) return;
   if (!BUY.loaded) { setTimeout(applySeeds, 5000); return; }   // wait for the list itself before clearing from it
   try {
-    const { SEEDS, CLEARS = [], FIXES = [] } = await import('./seeds.js?v=81');
+    const { SEEDS, CLEARS = [], FIXES = [] } = await import('./seeds.js?v=82');
     const info = await DB.getMeta('info'); const done = info?.seeds || []; let n = 0, cleared = 0;
     let fixed = 0;
     for (const fx of FIXES) {
@@ -1513,7 +1538,7 @@ function showApp() {
   $('gate').hidden = true; $('appRoot').hidden = false;
   rebuildCatalog(); renderSellers(); pfDrawChips(); pfSetMode('empty'); fillSettings(); setAutoPrint(S.autoPrint); render(); setSync();
   if (matchMedia('(max-width: 700px)').matches) tab('prod'); else focusQ();
-  setTimeout(migrateBrands, 2500); setTimeout(applyCostUpdate, 6000); setTimeout(applySeeds, 9000);
+  setTimeout(migrateBrands, 2500); setTimeout(applyCostUpdate, 6000); setTimeout(applySeeds, 9000); setTimeout(applyPriceRules, 12000);
 }
 function noAccess() {
   unsubs.forEach(u => u()); unsubs = [];
@@ -1538,7 +1563,7 @@ DB.watchAuth(async user => {
 tick(); setInterval(tick, 15000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 /* tell the user when a newer version has been published, and update with one click */
-const APP_VERSION = '81';
+const APP_VERSION = '82';
 async function checkUpdate() {
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
